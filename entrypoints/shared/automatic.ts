@@ -71,6 +71,16 @@ const REASON_TEXT: Record<AutomaticReason, string> = {
 	cancelled: "cancelled checks", busy: "busy checks", storage: "storage errors",
 	alarm: "scheduling errors", "browser-error": "browser errors",
 };
+const STATUS_REASON_LIMIT = 3;
+const PRIORITY_STATUS_REASONS: readonly AutomaticReason[] = [
+	"storage", "alarm", "browser-error", "protection-unavailable", "page-access",
+	"inspection-unavailable", "inspection-limit", "inaccessible-frame", "stale-document",
+	"editable-page", "protected-site", "capture", "media", "interaction",
+];
+const STATUS_REASON_ORDER = [
+	...PRIORITY_STATUS_REASONS,
+	...AUTOMATIC_REASONS.filter((reason) => !PRIORITY_STATUS_REASONS.includes(reason)),
+];
 export const AUTOMATIC_ERROR_TEXT: Record<AutomaticError, string> = {
 	storage: "Could not save or read automatic settings. Retry to recover.",
 	alarm: "Could not schedule automatic suspension. Retry to recover.",
@@ -175,23 +185,33 @@ export function emptyAutomaticStatus(minutes: AutomaticMinutes = 0): AutomaticSt
 }
 
 export function automaticStatusMessage(status: AutomaticStatus): string {
+	const totals: string[] = [];
+	if (status.suspended || status.state === "enabled") totals.push(`${status.suspended} suspended`);
+	if (status.skipped) totals.push(`${status.skipped} skipped`);
+	if (status.failed) totals.push(`${status.failed} failed`);
+	if (status.deferred) totals.push(`${status.deferred} deferred until a later check`);
 	// discardedOnly: 1 -> "1 unloaded before cancellation; original addresses kept", including Off.
-	const partial = status.discardedOnly ? ` · ${status.discardedOnly} unloaded before cancellation; original addresses kept` : "";
-	if (status.state === "off") return `Off${partial}`;
-	const preference = status.minutes ? `${status.minutes} minutes saved` : "Off saved";
-	if (status.state === "error") return `${preference} · paused · ${isError(status.reason) ? AUTOMATIC_ERROR_TEXT[status.reason] : "Reopen the popup and try again."}${partial}`;
-	if (status.state === "paused") return `${preference} · paused · allow page checks${partial}`;
-	if (status.state === "waiting") return `On · ${status.minutes} minutes · waiting for a fresh inactivity interval${partial}`;
-	if (status.state === "running") return `On · ${status.minutes} minutes · checking inactive tabs`;
-	const parts = [`On · ${status.minutes} minutes`, `${status.suspended} suspended`];
-	if (status.reason) parts.push(REASON_TEXT[status.reason]);
+	if (status.discardedOnly) totals.push(`${status.discardedOnly} unloaded before cancellation; original addresses kept`);
+	// Completed counters survive cancellation: Off with skipped: 2 -> "Off · Last check: 2 skipped".
+	const previous = totals.length ? ` · Last check: ${totals.join(" · ")}` : "";
+	if (status.state === "off") return `Off${previous}`;
+	// Zero during a failed initial read is not evidence that Off was saved.
+	const preference = status.minutes ? `${status.minutes} minutes saved` : "Automatic suspension";
+	if (status.state === "error") return `${preference} · paused · ${isError(status.reason) ? AUTOMATIC_ERROR_TEXT[status.reason] : "Reopen the popup and try again."}${previous}`;
+	if (status.state === "paused") return `${preference} · paused · allow page checks${previous}`;
+	if (status.state === "waiting") return `On · ${status.minutes} minutes · waiting for a fresh inactivity interval${previous}`;
+	if (status.state === "running") return `On · ${status.minutes} minutes · checking inactive tabs${totals.length ? ` · ${totals.join(" · ")}` : ""}`;
+	const parts = [`On · ${status.minutes} minutes`, ...totals];
+	// Keep the current stop reason first, then inspection/errors ahead of routine active-tab skips.
+	const ordered = status.reason
+		? [status.reason, ...STATUS_REASON_ORDER.filter((reason) => reason !== status.reason)] : STATUS_REASON_ORDER;
+	const reasons = ordered.filter((reason) => status.reasons[reason] || reason === status.reason);
 	// Fixed counters only: { "editable-page": 2 } -> "2 editable pages kept awake".
-	for (const reason of AUTOMATIC_REASONS) {
+	for (const reason of reasons.slice(0, STATUS_REASON_LIMIT)) {
 		const count = status.reasons[reason];
-		if (count) parts.push(`${count} ${REASON_TEXT[reason]}${reason === "editable-page" ? " kept awake" : ""}`);
+		parts.push(`${count ? `${count} ` : ""}${REASON_TEXT[reason]}${reason === "editable-page" ? " kept awake" : ""}`);
 	}
-	if (status.discardedOnly) parts.push(`${status.discardedOnly} unloaded before cancellation; original addresses kept`);
-	if (status.failed) parts.push(`${status.failed} failed`);
-	if (status.deferred) parts.push(`${status.deferred} deferred until a later check`);
+	// Five populated reason categories -> three named reasons and "2 other reasons"; totals stay exact.
+	if (reasons.length > STATUS_REASON_LIMIT) parts.push(`${reasons.length - STATUS_REASON_LIMIT} other reasons`);
 	return parts.join(" · ");
 }

@@ -88,5 +88,22 @@ dispatched can finish; if native discard succeeds before cancellation, retain th
 address and report the partial result. Do not label such a tab as kept awake. Failed saves
 must show the last confirmed preference and effective paused/error state separately.
 
+The popup provides a labelled native select with exactly Off, 15 minutes, 30 minutes, and
+60 minutes. Give automatic operation its own polite live status, independent of manual
+action results and protected-site errors. Show loading until the worker confirms the
+setting; distinguish waiting, checking, paused access, save/scheduling errors, and the latest
+bounded result counts. Keep Off available while enabling or saving, and ignore stale
+permission or message replies so an abandoned enable cannot override Off.
+
+Request page access directly from the enabling gesture. Declining the initial request keeps
+Off; declining a change restores the last confirmed choice. Provide **Allow page checks**
+for paused access and **Retry** for recoverable storage/alarm errors. Provide **Turn Off**
+when the last confirmed select shows Off and the effective status has a nonzero preference,
+an error, or an unconfirmed read, including an initial read failure. An unknown preference
+must not be described as saved Off. This action must also cancel a pending enable or recovery. Preserve focus
+while controls are pending, move focus to the select if a recovery button disappears, and
+retain existing tab-row identity, search, scroll, themes, and the single tab-list scrollbar.
+Automatic status refreshes must not query or rebuild the tab list or poll on a timer.
+
 Sources: [Chrome Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard),
 [Chrome Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage).

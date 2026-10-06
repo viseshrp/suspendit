@@ -8,8 +8,9 @@ original address. Clicking its title in the popup also resumes it.
 Native discard alone sometimes stopped a page's activity while leaving its renderer memory
 allocated. Replacing the discarded document lets Chrome retire the old page's renderer.
 Discarding before navigation also prevents the old document surviving in the back/forward
-cache. No website scripts, process-killing APIs, debugger permissions, or Chrome flags are used
-by the extension.
+cache. Manual unloading requires no website scripts. Optional automatic checks inspect local
+safety flags before unloading a page. The extension uses no process-killing APIs, debugger
+permissions, or Chrome flags.
 
 ## Memory release can take a few seconds
 
@@ -57,6 +58,33 @@ other tabs and shared resources; they are not per-tab measurements.
 
 Automatic suspension skips a page whenever its local safety checks cannot establish
 eligibility. A page can stay awake even after the selected inactivity interval.
+The compact status names up to three reason categories; “other reasons” counts additional
+categories, not additional tabs. The total suspended, skipped, failed, deferred, and partially
+unloaded counts stay exact. “Last check” can remain visible after turning Off.
+
+**Off** is the default. Choose 15, 30, or 60 minutes in **Automatic suspension** and allow
+Chrome's optional HTTP/HTTPS page-access request. Both grants are needed. If you decline an
+initial enable, the setting stays Off. If you decline an interval change, the popup restores
+the last confirmed selection; a saved interval can remain paused. Manual suspension and
+Resume work without page access.
+
+If access was removed or only partly granted, **Allow page checks** requests it again from
+your click. Restoring access starts a fresh inactivity interval. Off leaves existing grants
+in place; Chrome's extension site-access settings can remove them. The status remains
+separate from the popup's manual suspension results and protected-site errors.
+
+For storage or scheduling errors, use the automatic **Retry** button. The status distinguishes
+**Not saved** from **Saved, but paused**, while the select keeps the last confirmed choice.
+An unknown preference is not confirmation that Off was saved. Turning Off cancels pending
+work immediately even if saving fails. If the select shows Off while the status reports a
+saved interval, an error, or an unconfirmed read, click **Turn Off** to save Off explicitly.
+This also works after an initial read failure and cancels a pending enable or recovery request.
+When a fault can be saved in session storage, an ordinary worker restart keeps automatic
+suspension paused until you retry or choose a setting. Browser restart, extension reload,
+or session loss clears that fault; if Off was never saved locally, the previous interval may
+return. If neither storage area can save the fault or preference, even a worker restart can
+lose the cancellation. Reopen the popup and confirm Off after storage recovers; Chrome's
+extension controls can disable SuspendIt while a persistent storage problem is investigated.
 
 Only time observed by SuspendIt counts. Enabling, changing an interval, restoring page access,
 or restarting Chrome starts a fresh interval. So does a clock change or an observation gap

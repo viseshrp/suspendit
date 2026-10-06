@@ -4,10 +4,10 @@ WXT builds `popup.html`, `suspended.html`, and an event-driven Manifest V3 servi
 The popup reads tab/window/group metadata and renders native DOM elements cloned from HTML
 templates. Titles and URLs are assigned with `textContent`. Site icons use Chrome's built-in
 `_favicon` endpoint, with lazy loading and a local fallback. Search and collapsed-window/group
-state live only while the popup is open. [Protected sites](#site-protection) persist in
-`chrome.storage.local`.
+state live only while the popup is open. [Protected sites](#site-protection) and the
+[automatic preference](#state-and-messages) persist in `chrome.storage.local`.
 
-The header, search, bulk actions, status, and footer protection note remain fixed around one
+The header, automatic setting/status, search, bulk actions, and footer protection note remain fixed around one
 scrolling tab list. The **Protected sites** disclosure sits at the top of that list. The
 selected-tabs button is enabled when an eligible highlighted tab exists in the popup's window.
 Group and window chevrons collapse sections in the popup. Search temporarily expands matching
@@ -20,6 +20,26 @@ Filtered rows remain cached until their tabs close, preserving their icons when 
 Tab metadata events update the corresponding record directly and coalesce rendering over 16 ms.
 Structural events coalesce full queries over 75 ms. Query versions reject obsolete results, and
 newer metadata is kept when it arrives during a query. The popup releases this state when closed.
+
+The automatic native select is labelled **Automatic suspension** and offers Off, 15 minutes,
+30 minutes, and 60 minutes. Its `#automatic-status` uses `role="status"` and
+`aria-live="polite"`, separately from the manual footer's `#status` and protection status.
+Automatic rendering changes only its controls and text. Setting/session-metadata/permission
+events coalesce status reads with one request in flight and one pending refresh; per-tab
+session changes do not trigger reads. There is no status polling or additional tab-list query.
+
+Enabling requests the two optional origins directly in the user gesture before awaiting a
+worker response. Operation/read revisions reject stale responses; Off remains available
+during pending grants and saves. Only confirmed worker state updates the saved selection.
+Declined access restores the previous selection, and a failed save displays its last confirmed
+preference separately from effective paused/error state. The **Allow page checks** and
+**Retry** buttons expose recovery without an options page. Pending buttons use `aria-disabled`
+to retain focus; if a recovery button disappears while focused, focus moves to the select.
+When the last confirmed select shows Off and the effective status has a nonzero preference,
+an error, or an unconfirmed read, **Turn Off** sends an explicit Off request. This includes
+an initial read failure. It can supersede a pending enable or recovery;
+a duplicate Off save is suppressed. This gives users a usable Off action even when selecting
+the already displayed option would not emit a change event.
 
 The popup sends a validated scope request to the worker, which reads protected sites for bulk
 scopes, re-queries tabs, applies
@@ -94,12 +114,15 @@ Other events invalidate the list and trigger a fresh read; their payload is neve
 directly, so a late event cannot replace newer state. An unanswered change in either direction
 counts as protected for that site until it finishes. A restarted worker reads the saved list again.
 
-Bulk requests read the list before querying tabs; a failed or unreadable list stops the request
-before any tab changes. Each candidate checks site protection immediately before discard and
+Manual bulk requests read the list before querying tabs; a failed or unreadable list stops the
+request before any tab changes. Automatic sweeps reconcile their inventory before loading the
+list, then pass the bounded candidate snapshot to the same suspension path. Each candidate
+checks site protection immediately before discard and
 again before placeholder navigation, with no `await` between either check and its Chrome call.
 A protected site is skipped before discard. An unknown list fails a web-page candidate;
 local files can continue if the list becomes unknown after the initial read. If protection
-changes after discard, that tab fails and keeps its original address. Chrome cannot undo the
+changes after discard, that tab keeps its original address and counts as a manual failure or
+automatic `discardedOnly` result. Chrome cannot undo the
 discard; selecting the tab reloads it. A navigation already dispatched may finish. Individual
 requests never read or check the list. Automatic suspension uses the bulk path and the same
 authoritative list, including pending-write holds; it never uses the individual override.
@@ -149,6 +172,14 @@ timestamp is null or no later than now. Reasons use only the fixed keys in
 browser errors. For example, `{ "editable-page": 2 }` becomes
 “2 editable pages kept awake.”
 
+Enabled status names at most three reason categories, prioritizing the current stop reason
+and inspection/errors, and counts any remaining categories as “other reasons.” Suspended,
+skipped, failed, deferred, and partial-discard totals remain exact. Off, waiting, paused, and
+error states retain completed/cancelled totals under “Last check.”
+An error with an unknown preference says “Automatic suspension · paused”; it does not
+claim that Off was saved. A known nonzero preference remains visible if later session or
+permission reads fail.
+
 ### Activity and recovery
 
 `background/automatic.ts` registers its event listeners synchronously before hydration and
@@ -196,10 +227,12 @@ Storage failures pause automatic operation and invalidate usable ages. Off takes
 before persistence completes. The worker confirms saved Off only after the local write,
 alarm removal, and session cleanup succeed. If saving fails, it keeps an error latch and
 attempts to retain a fault in session metadata when a saved nonzero interval exists.
-Status reads cannot clear the latch; explicit Retry or a new setting can attempt recovery.
-If both local and session storage fail, unsaved Off cannot be guaranteed across a worker or
-browser restart: the previous saved preference may be read again. Recovery always starts
-with fresh observations.
+If initialization fails before observations exist, a fresh fault epoch records no tab ages.
+Status reads cannot clear the latch. A validated saved session fault keeps an ordinary worker
+restart paused until explicit Retry or a new setting attempts recovery. Browser restart,
+extension reload/update, or session loss removes that fault record, so a failed local Off save
+can expose the previous saved interval again. If both storage areas fail, even worker restart
+cannot reliably retain the fault. Recovery always starts with fresh observations.
 
 ### Scheduling and shared suspension
 
@@ -284,8 +317,8 @@ that every media or work signal was absent.
 A probe allows at most 10,000 element visits across 64 documents and their discovered shadow
 roots. Its discovery and final scans share that budget, so even a stable page with more than
 about 5,000 elements can exceed it. It checks a shared 100 ms synchronous traversal budget
-every 64 element visits, with a 2,000 ms
-watchdog covering the full injection and permission queries. Reaching a bound or failing
+every 64 element visits, with a 2,000 ms watchdog covering the full injection and permission
+queries. Reaching a bound or failing
 to finish means skip. An injection still pending after timeout remains accounted for and
 prevents further automatic probes until it settles or the worker stops. A late result
 cannot authorize discard. No persistent listeners, main-world instrumentation, value/text

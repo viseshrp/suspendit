@@ -79,6 +79,9 @@ function latchError(error: Exclude<AutomaticError, "invalid-request">) {
 	fault = error;
 	scheduled = false;
 	status = { ...status, minutes, state: "error", reason: error };
+	// A known saved interval can fail before observations exist. Persist its fault
+	// with a fresh metadata epoch; no tab age becomes eligible from that marker.
+	if (minutes && !epoch) { epoch = timestamp(); lastSweepAt = epoch; }
 	// Failure reporting contains fixed codes only. Failed fault persistence cannot establish recovery.
 	const failedGeneration = generation;
 	const metadata = sessionMetadata();
@@ -112,8 +115,10 @@ function flushObservationWrites(heartbeat?: number): Promise<void> {
 			if (current) { payload[automaticTabKey(id)] = { ...current }; saved.set(id, current.revision); }
 		}
 		const removals = [...deleted];
-		const metadata = sessionMetadata(heartbeat);
-		if ((metadataDirty || heartbeat !== undefined) && metadata) payload[AUTOMATIC_SESSION_KEY] = metadata;
+		if (metadataDirty || heartbeat !== undefined) {
+			const metadata = sessionMetadata(heartbeat);
+			if (metadata) payload[AUTOMATIC_SESSION_KEY] = metadata;
+		}
 		metadataDirty = false;
 		if (removals.length) await chrome.storage.session.remove(removals);
 		if (Object.keys(payload).length) await chrome.storage.session.set(payload);
@@ -286,7 +291,8 @@ async function reconcileAutomatic(saved?: Record<string, unknown>, previousActiv
 }
 
 function fixedError(error: unknown): Exclude<AutomaticError, "invalid-request"> {
-	return error === "storage" || error === "alarm" || error === "page-access" ? error : "browser-error";
+	return error === "storage" || error === "alarm" || error === "page-access" || error === "inspection-unavailable"
+		? error : "browser-error";
 }
 async function hydrateAutomatic(force = false) {
 	initializing = true;
@@ -295,15 +301,27 @@ async function hydrateAutomatic(force = false) {
 	const local = storageRevision;
 	try {
 		await writes;
-		const [savedMinutes, saved, access] = await Promise.all([readPreference(), readSession(), readGrants()]);
+		const savedMinutes = await readPreference();
 		if (requested !== requestRevision || permission !== permissionGeneration || local !== storageRevision) return;
-		minutes = savedMinutes; granted = access;
+		minutes = savedMinutes;
+		const [saved, access] = await Promise.all([readSession(), readGrants()]);
+		if (requested !== requestRevision || permission !== permissionGeneration || local !== storageRevision) return;
+		granted = access;
 		if (!minutes) {
 			status = emptyAutomaticStatus(); await reconcileAlarm(); await clearSession(); return;
 		}
 		if (offRequested || fault) { await reconcileAlarm(); return; }
 		const now = timestamp();
 		const session = parseAutomaticSession(saved[AUTOMATIC_SESSION_KEY], now);
+		// A worker restart is not an explicit retry. Retain a saved fault, including
+		// an Off write that failed while the nonzero local preference remained saved.
+		if (!force && session?.minutes === minutes && session.status.state === "error") {
+			epoch = session.epoch; lastSweepAt = session.lastSweepAt; cursor = session.cursor;
+			status = { ...session.status };
+			latchError(fixedError(session.status.reason));
+			await writes;
+			return;
+		}
 		const restore = !force && !resetRequired && session?.minutes === minutes &&
 			session.status.state !== "error" && session.status.state !== "paused" &&
 			now - session.lastSweepAt <= MAX_OBSERVATION_GAP_MS;
@@ -370,11 +388,14 @@ export function changeAutomatic(next: AutomaticMinutes): Promise<AutomaticReply>
 	}).then(() => requested !== requestRevision ? reply("invalid-request") : reply(fault ?? (next && !granted ? "page-access" : undefined)));
 }
 export function retryAutomatic(): Promise<AutomaticReply> {
-	++requestRevision; cancelWork();
+	const requested = ++requestRevision;
+	cancelWork();
 	return enqueueControl(async () => {
-		await ensureHydrated(); fault = undefined; offRequested = false;
+		await ensureHydrated();
+		if (requested !== requestRevision) return;
+		fault = undefined; offRequested = false;
 		await hydrateAutomatic(true);
-	}).then(() => reply(fault ?? (minutes && !granted ? "page-access" : undefined)));
+	}).then(() => requested !== requestRevision ? reply("invalid-request") : reply(fault ?? (minutes && !granted ? "page-access" : undefined)));
 }
 
 function metadataReason(tab: chrome.tabs.Tab, afterDiscard = false): AutomaticReason | null {
@@ -510,6 +531,9 @@ function automaticPolicy(candidates: chrome.tabs.Tab[], result: AutomaticStatus,
 async function performSweep() {
 	await ensureHydrated(); await controls;
 	if (!minutes || offRequested || fault || !granted) return;
+	// Preparation yields before candidates exist. A cancelled job must never adopt
+	// a newer setting's generation while that setting is still being saved.
+	const sweepGeneration = generation;
 	const now = timestamp();
 	const refresh = resetRequired || !lastSweepAt || now < lastSweepAt ||
 		now - lastSweepAt > MAX_OBSERVATION_GAP_MS || [...records.values()].some((record) =>
@@ -517,20 +541,23 @@ async function performSweep() {
 	if (refresh) resetEpoch(now);
 	const inventoryEpoch = epoch;
 	if (!(await reconcileAutomatic())) return;
+	if (sweepGeneration !== generation) return;
 	await reconcileAlarm();
-	if (refresh || epoch !== inventoryEpoch || !minutes || fault || offRequested || !granted) return;
+	if (sweepGeneration !== generation || refresh || epoch !== inventoryEpoch || !minutes || fault || offRequested || !granted) return;
 	const accessGeneration = permissionGeneration;
-	if (!await readGrants()) { granted = false; recoverFromEvent(true); return; }
-	if (accessGeneration !== permissionGeneration) return;
+	const access = await readGrants();
+	if (sweepGeneration !== generation || accessGeneration !== permissionGeneration) return;
+	if (!access) { granted = false; recoverFromEvent(true); return; }
 	try { await loadProtection(); }
 	catch {
+		if (sweepGeneration !== generation) return;
 		status = { ...emptyAutomaticStatus(minutes), state: "enabled", reason: "protection-unavailable", lastRunAt: timestamp() };
 		markMetadata(); await flushObservationWrites(); return;
 	}
+	if (sweepGeneration !== generation) return;
 	const result = { ...emptyAutomaticStatus(minutes), state: "running" as const, lastRunAt: timestamp() };
 	status = result; markMetadata(); await flushObservationWrites();
-	if (fault || offRequested || !minutes) return;
-	const sweepGeneration = generation;
+	if (sweepGeneration !== generation || fault || offRequested || !minutes) return;
 	const tabs = [...inventory.values()];
 	const indices = new Map(tabs.map((tab, index) => [tab.id, index]));
 	const previous = cursor === null ? undefined : indices.get(cursor);

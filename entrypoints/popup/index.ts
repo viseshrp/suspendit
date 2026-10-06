@@ -1,4 +1,8 @@
 import {
+	AUTOMATIC_ORIGINS, AUTOMATIC_SESSION_KEY, AUTOMATIC_SETTINGS_KEY, automaticStatusMessage,
+	isAutomaticMinutes, isAutomaticReply, type AutomaticMinutes, type AutomaticRequest, type AutomaticStatus,
+} from "../shared/automatic";
+import {
 	PROTECTED_SITES_KEY, READ_FAILED, UNREADABLE_SITES, isProtectionReply, parseProtectedSites,
 	type ProtectionRequest,
 } from "../shared/protection";
@@ -16,6 +20,30 @@ const protectionNote = document.getElementById("protection-note") as HTMLParagra
 const protectionRetry = document.getElementById("protection-retry") as HTMLButtonElement;
 const protectionClear = document.getElementById("protection-clear") as HTMLButtonElement;
 const protectedSummary = document.getElementById("protected-summary") as HTMLElement;
+function automaticControls() {
+	const interval = document.getElementById("automatic-interval");
+	const note = document.getElementById("automatic-status");
+	const turnOff = document.getElementById("automatic-off");
+	const access = document.getElementById("automatic-access");
+	const retry = document.getElementById("automatic-retry");
+	if (!(interval instanceof HTMLSelectElement) || !(note instanceof HTMLParagraphElement) ||
+		!(turnOff instanceof HTMLButtonElement) || !(access instanceof HTMLButtonElement) || !(retry instanceof HTMLButtonElement)) {
+		throw new Error("Automatic suspension controls are unavailable.");
+	}
+	return { interval, note, turnOff, access, retry };
+}
+const automatic = automaticControls();
+let automaticState: AutomaticStatus | undefined;
+let automaticConfirmed: AutomaticMinutes | undefined;
+let automaticRequested: AutomaticMinutes | undefined;
+let automaticPending: "access" | "save" | "retry" | undefined;
+let automaticIssue = "";
+let automaticIssueKind: "read" | "change" | "access" | undefined;
+let automaticUnconfirmed = false;
+let automaticOperation = 0;
+let automaticReadVersion = 0;
+let automaticReading = false;
+let automaticDirty = false;
 const PROTECTION_NOTE = "Bulk actions keep active, pinned, audio, and protected-site tabs awake.";
 let protectedSites: Set<string> | undefined;
 let protectionProblem = "";
@@ -37,6 +65,164 @@ const collapsed = new Set<number>();
 const collapsedGroups = new Set<number>();
 const searchCollapsed = new Set<number>();
 const searchCollapsedGroups = new Set<number>();
+
+function renderAutomatic() {
+	const focus = document.activeElement;
+	// The native select holds only canonical strings: 30 -> "30" and Off -> "0".
+	automatic.interval.value = String(automaticRequested ?? automaticConfirmed ?? 0);
+	automatic.interval.setAttribute("aria-busy", String(Boolean(automaticPending)));
+	for (const option of automatic.interval.options) option.disabled = Boolean(automaticPending) && option.value !== "0";
+	// A failed enable/read can leave a saved interval while the select remains Off.
+	// Native selects do not emit change when Off is selected again, so expose that action directly.
+	automatic.turnOff.hidden = !((automaticConfirmed ?? 0) === 0 &&
+		(automaticState?.minutes || automaticState?.state === "error" || automaticUnconfirmed));
+	automatic.turnOff.setAttribute("aria-disabled", String(Boolean(automaticPending) && automaticRequested === 0));
+	automatic.access.hidden = !(automaticState?.minutes &&
+		(automaticState.state === "paused" || automaticState.reason === "page-access"));
+	automatic.retry.hidden = automatic.access.hidden ? !(automaticIssue || automaticState?.state === "error") : true;
+	for (const button of [automatic.access, automatic.retry]) {
+		button.setAttribute("aria-disabled", String(Boolean(automaticPending)));
+	}
+	if ((focus === automatic.access && automatic.access.hidden) || (focus === automatic.retry && automatic.retry.hidden) ||
+		(focus === automatic.turnOff && automatic.turnOff.hidden)) {
+		automatic.interval.focus({ preventScroll: true });
+	}
+	const waiting = automaticPending === "access" ? "Waiting for page access…"
+		: automaticPending === "save" ? "Saving automatic setting…"
+		: automaticPending === "retry" ? "Retrying automatic suspension…" : "";
+	const effective = automaticState
+		? `${automaticUnconfirmed ? "Last confirmed status: " : ""}${automaticStatusMessage(automaticState)}`
+		: automaticIssue ? "" : "Reading automatic setting…";
+	const message = [waiting, automaticIssue, effective].filter(Boolean).join(" ");
+	if (automatic.note.textContent !== message) automatic.note.textContent = message;
+	automatic.note.dataset.error = String(Boolean(automaticIssue) || automaticState?.state === "error");
+}
+
+function readAutomatic() {
+	automaticReadVersion++;
+	automaticDirty = true;
+	if (!automaticReading && !automaticPending) void performAutomaticRead();
+}
+
+async function performAutomaticRead() {
+	if (automaticReading || automaticPending) return;
+	automaticReading = true;
+	automaticDirty = false;
+	const version = automaticReadVersion;
+	const operation = automaticOperation;
+	try {
+		const reply: unknown = await chrome.runtime.sendMessage({ type: "automatic", action: "get" });
+		if (version !== automaticReadVersion || operation !== automaticOperation) return;
+		if (!isAutomaticReply(reply)) throw new Error("invalid-request");
+		automaticState = reply.status;
+		automaticUnconfirmed = false;
+		// A first read displays the saved setting even when the worker is effectively paused.
+		if (reply.ok || automaticConfirmed === undefined) automaticConfirmed = reply.status.minutes;
+		if ((reply.ok && automaticIssueKind !== "access") || automaticIssueKind === "read") {
+			automaticIssue = ""; automaticIssueKind = undefined;
+		}
+	} catch {
+		if (version !== automaticReadVersion || operation !== automaticOperation) return;
+		automaticIssue = "Could not read automatic status. Reopen the popup and try again.";
+		automaticIssueKind = "read";
+		automaticUnconfirmed = true;
+	} finally {
+		automaticReading = false;
+		if (version === automaticReadVersion && operation === automaticOperation) renderAutomatic();
+		if (automaticDirty && !automaticPending) void performAutomaticRead();
+	}
+}
+
+function beginAutomatic(pending: "access" | "save" | "retry", minutes?: AutomaticMinutes) {
+	automaticOperation++;
+	automaticReadVersion++;
+	automaticDirty = true;
+	automaticConfirmed ??= 0;
+	automaticPending = pending;
+	automaticRequested = minutes;
+	automaticIssue = "";
+	automaticIssueKind = undefined;
+	renderAutomatic();
+	return automaticOperation;
+}
+
+function finishAutomatic(operation: number) {
+	if (operation !== automaticOperation) return;
+	automaticPending = undefined;
+	automaticRequested = undefined;
+	renderAutomatic();
+	if (automaticDirty && !automaticReading) void performAutomaticRead();
+}
+
+async function sendAutomatic(request: AutomaticRequest, operation: number) {
+	try {
+		const reply: unknown = await chrome.runtime.sendMessage(request);
+		if (operation !== automaticOperation) return;
+		if (!isAutomaticReply(reply)) throw new Error("invalid-request");
+		automaticState = reply.status;
+		automaticUnconfirmed = false;
+		if (reply.ok) {
+			automaticConfirmed = reply.status.minutes;
+		} else if (request.action === "set") {
+			automaticIssue = reply.status.minutes !== request.minutes
+				? "Not saved. The select shows the last confirmed choice."
+				: "Saved, but paused. The select shows the last confirmed choice.";
+			automaticIssueKind = "change";
+		}
+	} catch {
+		if (operation !== automaticOperation) return;
+		automaticIssue = "Could not confirm the save or recovery. Reopen the popup and try again.";
+		automaticIssueKind = "change";
+		automaticUnconfirmed = true;
+	} finally {
+		finishAutomatic(operation);
+	}
+}
+
+async function finishAutomaticAccess(access: Promise<boolean>, minutes: AutomaticMinutes, operation: number) {
+	try {
+		const allowed = await access;
+		if (operation !== automaticOperation) return;
+		if (!allowed) {
+			automaticIssue = "Page access was not granted. The select shows the last confirmed choice.";
+			automaticIssueKind = "access";
+			finishAutomatic(operation);
+			return;
+		}
+		automaticPending = "save";
+		renderAutomatic();
+		await sendAutomatic({ type: "automatic", action: "set", minutes }, operation);
+	} catch {
+		if (operation !== automaticOperation) return;
+		automaticIssue = "Page access could not be requested. Reopen the popup and try again.";
+		automaticIssueKind = "access";
+		finishAutomatic(operation);
+	}
+}
+
+function requestAutomaticAccess(minutes: AutomaticMinutes) {
+	const operation = beginAutomatic("access", minutes);
+	try {
+		// Chrome requires the request in this gesture, before any awaited message or storage call.
+		// https://developer.chrome.com/docs/extensions/reference/api/permissions#method-request
+		const access = chrome.permissions.request({ origins: AUTOMATIC_ORIGINS });
+		void finishAutomaticAccess(access, minutes, operation);
+	} catch {
+		automaticIssue = "Page checks are unavailable. Reopen the popup and try again.";
+		automaticIssueKind = "access";
+		finishAutomatic(operation);
+	}
+}
+
+function setAutomatic(minutes: AutomaticMinutes) {
+	if (automaticPending && (minutes !== 0 || automaticRequested === 0)) { renderAutomatic(); return; }
+	if (minutes) requestAutomaticAccess(minutes);
+	else {
+		// Off supersedes an outstanding grant request; its late result cannot enable a setting.
+		const operation = beginAutomatic("save", 0);
+		void sendAutomatic({ type: "automatic", action: "set", minutes: 0 }, operation);
+	}
+}
 
 function showStatus(message: string, error = false) {
 	status.textContent = message;
@@ -277,10 +463,36 @@ document.getElementById("protected-list")?.addEventListener("click", (event) => 
 });
 protectionRetry.addEventListener("click", () => { void readProtection(); });
 protectionClear.addEventListener("click", () => { void clearSavedSites(); });
+automatic.interval.addEventListener("change", () => {
+	// "30" -> 30 only after exact membership validation; "15.5" and "030" are rejected.
+	const value = automatic.interval.value;
+	const minutes = Number(value);
+	if (!isAutomaticMinutes(minutes) || String(minutes) !== value) { renderAutomatic(); return; }
+	setAutomatic(minutes);
+});
+automatic.access.addEventListener("click", () => {
+	if (automaticPending) return;
+	const minutes = automaticState?.minutes ?? automaticConfirmed;
+	if (minutes) requestAutomaticAccess(minutes);
+});
+automatic.turnOff.addEventListener("click", () => { setAutomatic(0); });
+automatic.retry.addEventListener("click", () => {
+	if (automaticPending) return;
+	const operation = beginAutomatic("retry");
+	void sendAutomatic({ type: "automatic", action: "retry" }, operation);
+});
 chrome.storage.local.onChanged.addListener((changes) => {
 	if (PROTECTED_SITES_KEY in changes) void readProtection();
+	if (AUTOMATIC_SETTINGS_KEY in changes) readAutomatic();
 });
+// Per-tab observation keys can change often; only bounded session metadata refreshes status.
+chrome.storage.session?.onChanged?.addListener((changes) => {
+	if (AUTOMATIC_SESSION_KEY in changes) readAutomatic();
+});
+chrome.permissions?.onAdded?.addListener(readAutomatic);
+chrome.permissions?.onRemoved?.addListener(readAutomatic);
 void readProtection();
+readAutomatic();
 
 chrome.tabs.onUpdated.addListener(updateTab);
 for (const event of [chrome.tabs.onCreated, chrome.tabs.onRemoved,

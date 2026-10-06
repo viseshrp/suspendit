@@ -11,7 +11,7 @@
 		<header class="popup-header">
 			<img src="/icon/48.png" width="38" height="38" alt="" />
 			<div class="brand"><h1>SuspendIt</h1><p>Free up memory. Keep your tabs.</p></div>
-			<span class="native-label">ON DEMAND</span>
+			<span class="native-label">NATIVE DISCARD</span>
 		</header>
 		<main>
 			<div class="controls">
@@ -20,6 +20,22 @@
 				<button id="suspend-window" class="primary" type="button" disabled>Suspend this window</button>
 				<button id="suspend-selected" class="all-button" type="button" disabled>Suspend selected tabs</button>
 				<button id="suspend-all" class="all-button" type="button" disabled>Suspend all windows</button>
+			</section>
+			<section class="automatic" aria-label="Automatic suspension">
+				<div class="automatic-row">
+					<label for="automatic-interval">Automatic suspension</label>
+					<select id="automatic-interval" aria-describedby="automatic-help automatic-status">
+						<option value="0">Off</option>
+						<option value="15">15 minutes</option>
+						<option value="30">30 minutes</option>
+						<option value="60">60 minutes</option>
+					</select>
+					<button id="automatic-off" class="protection-action" type="button" hidden>Turn Off</button>
+					<button id="automatic-access" class="protection-action" type="button" hidden>Allow page checks</button>
+					<button id="automatic-retry" class="protection-action" type="button" hidden>Retry</button>
+				</div>
+				<p id="automatic-help">Optional local checks keep editable pages awake.</p>
+				<p id="automatic-status" role="status" aria-live="polite">Reading automatic setting…</p>
 			</section>
 			<div class="search-box">
 				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>

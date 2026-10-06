@@ -2,12 +2,15 @@
 
 [![CI](https://github.com/viseshrp/suspendit/actions/workflows/ci.yml/badge.svg)](https://github.com/viseshrp/suspendit/actions/workflows/ci.yml)
 
-Suspend individual tabs, Chrome tab groups, a window, or every window.
+Suspend individual tabs, Chrome tab groups, a window, or every window. Optional automatic
+suspension checks eligible tabs after 15, 30, or 60 minutes of observed inactivity.
 An English-only popup, context menus, and no runtime dependencies.
 
 SuspendIt unloads each site and replaces it with a small local page. The original address and
 title stay available, and **Resume page** brings the site back. The placeholder also unloads
-while in the background. No website access permissions or runtime frameworks are required.
+while in the background. Manual actions work without website access. Automatic suspension
+starts Off and requests optional HTTP/HTTPS access for local safety checks. There are no
+runtime frameworks.
 
 Chrome can retain an empty renderer briefly before returning its memory to the operating
 system. Tests require measured memory release; see [memory troubleshooting](docs/troubleshooting.md).
@@ -58,7 +61,8 @@ Resume saved tabs before removing the extension.
 A failed context-menu action places **!** on the toolbar icon; hover over it for the reason.
 Changing protection never reloads or resumes a suspended tab. Chrome cannot undo a discard,
 so a tab whose site becomes protected while a bulk action is unloading it keeps its address,
-reloads when selected, and counts as failed.
+reloads when selected, and counts as failed for a manual action. Automatic status reports
+native discard without a confirmed placeholder separately.
 
 If SuspendIt cannot read protected sites, or the saved list is unreadable, bulk actions suspend
 nothing and the popup footer explains why. If a protection change cannot be saved, the site
@@ -66,6 +70,26 @@ keeps its previous setting. The popup reports the failure and pauses its bulk bu
 reads the list again, for example after **Retry**. Context-menu bulk actions and a reopened
 popup use the last saved list. **Clear saved sites** appears when the saved list is unreadable.
 Individual suspension and Resume keep working.
+
+### Automatic suspension
+
+1. Choose **15 minutes**, **30 minutes**, or **60 minutes** in the popup's **Automatic
+   suspension** control. **Off** is the default.
+2. Allow Chrome's requested website access for local page checks. If you decline, the last
+   confirmed preference remains; an initial enable stays Off. **Allow page checks** restores
+   access for a saved interval that is paused.
+3. Read the automatic status beside the setting. It distinguishes waiting for fresh inactivity,
+   checking tabs, skipped pages, and errors. Choose **Off** to stop pending automatic work.
+
+The preference stays on this device across popup closes and browser restarts. Chrome may
+retain page-access grants after Off; remove them in the extension's site-access settings.
+If settings or scheduling fail, the automatic **Retry** button attempts recovery. A failed
+save keeps the last confirmed selection and reports the error. If the select shows Off while
+the status reports a saved interval, an error, or an unconfirmed read, use **Turn Off** to
+save Off explicitly.
+An unsaved Off can be lost after a browser restart or extension reload, which clears session
+faults. If the fault also cannot be saved in session storage, even a worker restart can restore
+the last saved interval. See [save-failure guidance](docs/troubleshooting.md#automatic-suspension-stays-awake).
 
 Automatic suspension uses the same protected-site list and bulk safeguards. It also keeps
 highlighted tabs, loading or navigating pages, already unloaded tabs, and tabs Chrome marks
@@ -88,10 +112,10 @@ and [automatic troubleshooting](docs/troubleshooting.md#automatic-suspension-sta
 
 | Path | Purpose |
 | --- | --- |
-| `entrypoints/background/` | Native discard requests, context menus, and saved site protection |
-| `entrypoints/popup/` | Tab controls and protected sites, written in HTML/CSS/TypeScript |
+| `entrypoints/background/` | Shared native discard requests, context menus, site protection, inactivity scheduling, and bounded page checks |
+| `entrypoints/popup/` | Tab controls, protected sites, automatic setting/status, written in HTML/CSS/TypeScript |
 | `entrypoints/suspended/` | Lightweight local placeholder and Resume button |
-| `entrypoints/shared/` | Tab and site rules, result text, theme, and reused utility functions |
+| `entrypoints/shared/` | Tab/site rules, automatic schemas and fixed status text, theme, and reused utility functions |
 | `public/icon/` | SVG source and PNGs at 16, 19, 32, 38, 48, 96, and 128 pixels |
 | `scripts/`, `tests/`, `.github/workflows/` | Build verification, browser tests, CI and releases |
 
