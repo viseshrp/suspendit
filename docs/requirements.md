@@ -51,5 +51,20 @@ Use only the required `alarms` and `scripting` permissions in addition to the ex
 required host access, `<all_urls>`, internal-page/file access, capture, debugger, or unrelated
 permissions for automatic suspension.
 
+Before automatic suspension, inspect HTTP/HTTPS pages locally for work that suspension could
+interrupt. Keep pages with any input, textarea, select, form, contenteditable region, or
+semantic editor awake, including empty, hidden, readonly, and disabled controls. Check
+accessible frames and open or author-created closed shadow roots; any inaccessible,
+sandboxed, changing, or unknown embedded surface keeps the whole tab awake. Failed,
+malformed, timed-out, incomplete, or stale inspection never authorizes suspension.
+
+Check playing media, visible stream attachments, fullscreen, picture-in-picture, focus,
+selection state, and active interaction. Granted camera/microphone permission or an
+unavailable permission-state query keeps the tab awake. These checks do not prove the
+absence of browser-managed capture, private unsaved application state, or every background
+task. Preserve those [capability limits](architecture.md#page-inspection-and-capability-limits)
+in user-facing documentation. Do not read or retain entered values, passwords, selected
+text, page text, or DOM content.
+
 Sources: [Chrome Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard),
 [Chrome Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage).

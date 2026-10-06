@@ -52,3 +52,23 @@ Chrome's tab hovercard can retain an earlier memory measurement. In Chrome 152, 
 refreshed periodically and kept the old number when no new memory result was available.
 Prefer live task/process measurements when checking suspension. Browser-wide totals include
 other tabs and shared resources; they are not per-tab measurements.
+
+## Automatic suspension stays awake
+
+Automatic suspension skips a page whenever its local safety checks cannot establish
+eligibility. A page can stay awake even after the selected inactivity interval.
+
+| Status reason | Why the page stays awake |
+| --- | --- |
+| Editable pages | Any input, textarea, select, form, or editor signal counts, even when empty, hidden, readonly, or disabled. A search box or hidden form can therefore prevent suspension. |
+| Media pages or capture signals | Playing media, fullscreen, picture-in-picture, a visible stream attachment, or granted camera/microphone permission can interrupt work if unloaded. Permission-state failures also prevent a safe result. |
+| Page interaction | Focus, active interaction, user activation, a non-collapsed selection, or a canvas indicates work that may need the page. No selected text or canvas pixels are read. |
+| Inaccessible frames | A blocked, cross-origin, sandboxed, loading, or changing frame prevents inspection of the whole page. Embedded objects and unknown document types also stay awake. |
+| Unavailable page checks, page check limits, or changed pages | The inspection capability failed, its bounded traversal took too long or exceeded its limit, or the inspected document changed. Missing evidence never counts as a safe result. |
+
+Checks cover accessible frames and open or author-created closed shadow roots using Chrome's
+DOM API. They cannot inventory capture managed by other pages, extensions, or applications,
+or prove the absence of browser-internal or application-private unsaved state. Protect sites
+used for calls, screen sharing, or unsaved work, or leave automatic suspension Off. See the
+[capability table](architecture.md#page-inspection-and-capability-limits) for the exact checks
+and limits. These safeguards do not provide a guarantee against every loss of unsaved work.

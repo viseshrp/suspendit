@@ -28,11 +28,24 @@ for local safety checks. These checks use the `scripting` permission; `alarms` s
 Manual suspension and Resume work without website access. The extension declares no required
 host permissions, file/internal-page access, or persistent content scripts.
 
-Automatic checks return only bounded safety flags and fixed reasons. They must not read,
+Automatic checks inspect element types and bounded semantic flags for inputs, forms, editors,
+media, and interaction. An empty input box is enough to keep a page awake; its value is not
+read. Checks include accessible same-origin frames and open or author-created closed shadow
+roots. Inaccessible frames or missing inspection capabilities keep the whole page awake.
+The checks query camera/microphone permission state without requesting device access. They
+inspect only the presence of a picture-in-picture window, never its contents.
+
+Automatic checks return only bounded safety flags and fixed reasons. They do not read,
 retain, transmit, or log form values, passwords, selected text, page text, or DOM content.
 Automatic status uses fixed messages and aggregate counts without page addresses or raw
 browser errors. Turning Off may leave previously granted access in place; remove it through
 Chrome's extension site-access controls.
+
+Checks cannot prove the absence of private application state, browser-internal shadow trees,
+unattached media streams, or capture managed by another page, extension, or application.
+Suspension can lose unsaved work that these checks cannot observe. See the
+[capability limits](architecture.md#page-inspection-and-capability-limits); use exact-host
+site protection or Off for work that needs to stay loaded.
 
 ## Local settings and session observations
 

@@ -143,6 +143,54 @@ timestamp is null or no later than now. Reasons use only the fixed keys in
 browser errors. For example, `{ "editable-page": 2 }` becomes
 “2 editable pages kept awake.”
 
+### Page inspection and capability limits
+
+`background/page-safety.ts` supplies a self-contained probe to `chrome.scripting.executeScript`
+in the isolated world. It targets the top frame and walks accessible same-origin documents
+itself. A successful `allFrames` response would not prove complete coverage: Chromium 120
+[omits individual failed-frame results](https://github.com/chromium/chromium/blob/120.0.6099.109/chrome/browser/extensions/api/scripting/scripting_api.cc#L714).
+
+Each probe returns exactly `{ version: 1, safe, reason }`. A safe result has a null reason;
+an unsafe result has one fixed `PageSafetyReason`: `editable-page`, `media`, `capture`,
+`interaction`, `inaccessible-frame`, `inspection-unavailable`, `inspection-limit`, or
+`stale-document`. The worker validates a single frame-zero result and a nonempty Chrome
+document ID of at most 128 characters. The ID is transient. A follow-up probe can target
+that exact document; missing or changed IDs invalidate the result. Exceptions become a
+fixed unavailable-check result without forwarding their text.
+
+| Signal | Check and conservative outcome | Limit |
+| --- | --- | --- |
+| Inputs and editors | Any `input`, `textarea`, `select`, `form`, contenteditable attribute, active `designMode`, textbox/searchbox/combobox role, or multiline editor flag keeps the tab awake. Empty, hidden, readonly, and disabled controls count. | Private application state need not appear in these elements or flags. A canvas also keeps the page awake without reading pixels. |
+| Frames | Traverse attached, fully loaded, accessible same-origin frames, including accessible `about:blank` and `srcdoc` documents. Sandbox attributes, inaccessible frames, objects, embeds, and unknown embedded surfaces make the whole result unsafe. | Cross-origin or blocked frames are never assumed safe. Non-HTML/XHTML top documents are skipped. |
+| Shadow roots | Use [Chrome DOM's `openOrClosedShadowRoot`](https://developer.chrome.com/docs/extensions/reference/api/dom#method-openOrClosedShadowRoot), available since Chrome 88, for open and author-created closed roots. Missing API support or malformed results prevent a safe result. | Browser-internal trees and private application state are outside this check. |
+| Media and streams | Playing audio/video, including muted playback, and any non-null media `srcObject` keep the tab awake. | Unattached application streams and WebAudio can escape page-visible checks. |
+| Picture-in-picture and fullscreen | Inspect document/shadow-root PiP and fullscreen elements. In a secure top document, require [document PiP](https://developer.chrome.com/docs/web-platform/document-picture-in-picture#interface) support and check whether its `window` is present. | Document PiP is unavailable in insecure or nested contexts. The probe neither opens a PiP window nor reads its contents; it cannot inventory all browser PiP windows. |
+| Camera and microphone | Query each accessible document's permission state. Granted, missing, rejected, or malformed results keep the tab awake; only `prompt` and `denied` permit the remaining checks. | These states do not prove that screen capture or another page's capture is absent. The probe never requests device access. |
+| Interaction | Check focus, the boolean state of a non-collapsed selection, transient user activation, and active elements during traversal. | No selected text or event content is read. These are current signals, not a history of all page activity. |
+
+There is no comprehensive global capture inventory available to this extension. Chromium
+120's [display-capture permission status](https://github.com/chromium/chromium/blob/120.0.6099.109/chrome/browser/display_capture/display_capture_permission_context.cc#L17)
+returns ask, and its [tab-capture registry](https://github.com/chromium/chromium/blob/120.0.6099.109/chrome/browser/extensions/api/tab_capture/tab_capture_registry.cc#L145)
+limits enumeration to the requesting extension. No capture or debugger permission is added.
+Protect sites used for calls, screen sharing, or private unsaved work, or leave automatic
+suspension Off when those limits are unsuitable. Successful native discard is not evidence
+that every media or work signal was absent.
+
+A probe allows at most 10,000 element visits across 64 documents and their discovered shadow
+roots. Its discovery and final scans share that budget, so even a stable page with more than
+about 5,000 elements can exceed it. It checks a shared 100 ms synchronous traversal budget
+every 64 element visits, with a 2,000 ms
+watchdog covering the full injection and permission queries. Reaching a bound or failing
+to finish means skip. An injection still pending after timeout remains accounted for and
+prevents further automatic probes until it settles or the worker stops. A late result
+cannot authorize discard. No persistent listeners, main-world instrumentation, value/text
+collection, arbitrary DOM serialization, telemetry, or network calls are used.
+
+The probe rechecks frame attachment and readiness after its asynchronous permission queries
+and performs its final DOM scan in that task. Chrome still provides no atomic transaction
+combining inspection, discard, and placeholder navigation. A page can change in the final
+browser-call gaps; these checks cannot guarantee preservation of every unsaved state.
+
 ## Permissions
 
 | Permission | Purpose |
