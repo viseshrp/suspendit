@@ -1,4 +1,6 @@
 // Reused from nufftabs/entrypoints/shared/utils.ts (MIT).
+export const SUSPEND_CONCURRENCY = 4;
+
 export function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }

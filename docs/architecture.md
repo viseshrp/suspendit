@@ -26,7 +26,8 @@ scopes, re-queries tabs, applies
 eligibility rules, and invokes `chrome.tabs.discard(tabId)` before navigating the same tab to
 `suspended.html`. A selected-tabs request names a window; the worker queries that window's
 highlighted tabs. Discard flushes the old document from the back/forward cache. Up to four
-suspensions run at once. Previously discarded tabs proceed directly to the placeholder.
+suspensions run at once through a shared request queue. Previously discarded tabs targeted
+manually proceed directly to the placeholder; automatic suspension skips them.
 Each result is counted separately, so one closed or refused tab does not stop a bulk action.
 The worker finishes requests independently of the popup's lifetime.
 
@@ -41,17 +42,20 @@ Only HTTP, HTTPS, and file addresses are accepted. The popup decodes these value
 search, hostname, and favicon display. DOM text assignments prevent titles from becoming HTML.
 After native discard, the worker checks the current address, active state, scope, bulk safeguards,
 and site protection again before replacing the page. A failed navigation leaves the discarded original
-address recoverable. Returned replacement tab IDs are followed throughout the operation.
+address recoverable. Manual requests follow returned replacement tab IDs. Automatic requests
+retain the original address and cancel placeholder continuation if Chrome replaces the tab ID.
 
-An `onUpdated` listener discards completed, inactive placeholders. Activating a saved tab loads
+An `onUpdated` listener queues completed, inactive placeholders for discard through the same
+request queue and four-worker limit. It rechecks the exact placeholder and inactive state
+before unloading it. Activating a saved tab loads
 only the placeholder. Its button uses Chrome's navigation API to restore the original address,
 including local files; the popup can also activate and navigate the tab directly. Chrome's
 normal navigation history applies. Fragment metadata survives Chrome
 session restoration and does not depend on service-worker memory. Invalid metadata disables
 restoration. Saved URLs remain local to Chrome's normal tab/session/history records.
 
-There are no automatic suspension timers, content scripts, background polling, settings pages,
-runtime dependencies, or network services. Chrome owns process cleanup; the browser tests
+Automatic scheduling uses Chrome alarms. There are no polling timers, persistent content
+scripts, settings pages, runtime dependencies, or network services. Chrome owns process cleanup; the browser tests
 measure actual renderer RSS rather than inferring memory release from a tab flag.
 
 The worker registers **Suspend this tab** and **Suspend selected tabs** with the `all` context
@@ -97,7 +101,9 @@ A protected site is skipped before discard. An unknown list fails a web-page can
 local files can continue if the list becomes unknown after the initial read. If protection
 changes after discard, that tab fails and keeps its original address. Chrome cannot undo the
 discard; selecting the tab reloads it. A navigation already dispatched may finish. Individual
-requests never read or check the list, and at most four suspensions run at once.
+requests never read or check the list. Automatic suspension uses the bulk path and the same
+authoritative list, including pending-write holds; it never uses the individual override.
+At most four suspensions run at once across manual and automatic requests.
 
 The popup reads the saved list and listens for its changes directly. Read versions let the newest
 read win over older reads or replies. Protection changes render from memory without querying
@@ -142,6 +148,105 @@ timestamp is null or no later than now. Reasons use only the fixed keys in
 `invalid-request`. User-facing text comes from these codes and counts, never raw page or
 browser errors. For example, `{ "editable-page": 2 }` becomes
 “2 editable pages kept awake.”
+
+### Activity and recovery
+
+`background/automatic.ts` registers its event listeners synchronously before hydration and
+keeps one initialization promise. Local settings, session observations, full permission
+grants, and a normal-tab inventory determine effective operation. Event generations and
+removed-tab records prevent stale asynchronous reads from restoring invalid observations.
+An automatic initialization failure leaves manual listeners available.
+
+An inactive tab's clock begins when SuspendIt observes it inactive or observes its
+deactivation. Active and unknown records use `inactiveSince: null`. No pre-install age or
+`Tab.lastAccessed` value establishes eligibility. The worker keeps per-tab revisions and
+active membership by window, resetting both sides of activation where known. Unknown
+membership requires conservative reconciliation.
+
+| Event | Observation effect |
+| --- | --- |
+| Activation or deactivation | Invalidate both affected tabs; the active tab has no inactivity clock and the former active tab starts at the event time. |
+| Loading, URL/pending navigation, or completion | Reset the tab, including same-URL reloads and Resume. Title/favicon-only updates do not reset it. |
+| Pin, audio, capture-related mute, auto-discardable, discard, or highlight changes | Invalidate the candidate and reset its clock when it can become eligible again. Expected discard for the current automatic transaction is handled separately. |
+| Creation, replacement, movement, attachment, or detachment | Start fresh observations; a replacement never inherits the old tab's eligibility. |
+| Tab/window close | Remove observations and membership. |
+| Setting, permission, startup, or installation event | Invalidate the relevant operation generation before asynchronous recovery; re-read authoritative saved state and full grants. |
+
+Normal worker dormancy can preserve ages only when session metadata and matching records
+are valid, active membership agrees, and the last confirmed observation is no more than
+120,000 ms old. Missing or malformed individual records start fresh; invalid global metadata
+starts a new epoch. Browser startup/installation invalidates the epoch, and Chrome clears
+session storage across browser restarts or extension reloads/updates. Enabling, changing a
+nonzero interval, or restoring access also starts a new epoch. Re-saving the same operating
+interval does not restart it unnecessarily.
+
+Before a sweep, backward time, a future timestamp, a missing heartbeat, or a gap over
+120,000 ms resets observations. During work, wall-clock and monotonic elapsed time are
+compared; a divergence over one alarm period or a stale heartbeat cancels the job. This
+conservative rule can delay busy machines. Missed alarms and sleeping time are never
+treated as proof of inactivity, and the worker does not catch up missed jobs.
+
+Tab events update memory before awaiting and coalesce dirty records by ID. Session writes
+are ordered, with one write outstanding and revision-aware acknowledgement. Candidates
+cannot use dirty or unacknowledged observations. A single-tab event avoids a full inventory
+query; highlight/window events process their window's membership. Closed records and reset
+state are removed using only this feature's keys, never a whole-storage clear.
+
+Storage failures pause automatic operation and invalidate usable ages. Off takes effect
+before persistence completes. The worker confirms saved Off only after the local write,
+alarm removal, and session cleanup succeed. If saving fails, it keeps an error latch and
+attempts to retain a fault in session metadata when a saved nonzero interval exists.
+Status reads cannot clear the latch; explicit Retry or a new setting can attempt recovery.
+If both local and session storage fail, unsaved Off cannot be guaranteed across a worker or
+browser restart: the previous saved preference may be read again. Recovery always starts
+with fresh observations.
+
+### Scheduling and shared suspension
+
+The `suspendit-automatic` alarm uses a one-minute initial delay and repeat period. Initialization
+checks the named alarm and repairs a missing or incorrect cadence only after state and access
+are valid. Off or paused operation clears this alarm. An accepted nonzero preference is
+reported as enabled only after its save, observation reset, and scheduling succeed. A later
+failure reports the saved preference with paused/error status; it does not pretend the save
+was rolled back.
+
+One automatic job runs at a time. A sweep reconciles one normal-tab inventory, builds ID and
+window maps, applies cheap safeguards and authoritative protection, and selects at most 32
+candidates for page inspection. A persisted tab-ID cursor rotates through candidates so
+deferred tabs can reach a later check. New work stops after 20,000 ms; delayed or timed-out
+results cannot authorize a discard. One inventory is O(T); observation state is O(T), and
+event write batches contain only changed records.
+
+Automatic calls invoke `suspendTabs` with the existing all-window bulk request and an internal
+policy containing the bounded candidate snapshot and safety callbacks. The policy cannot be
+supplied through runtime messages. Manual, automatic, and placeholder-discard requests share
+one recovered promise queue, four workers, and per-tab claims released in `finally`. Pending
+Off and permission events invalidate automatic work outside that queue.
+
+Automatic eligibility requires a complete HTTP/HTTPS page with a valid ID and clean, old-enough
+observation. It excludes active tabs in every window, pinned or highlighted tabs, audible
+tabs, capture-related mute state, pending navigation, already discarded/suspended tabs,
+`autoDiscardable !== true`, protected sites, and absent safety metadata. These extra checks
+do not change manual selected-tab behavior or individual overrides.
+
+Within the shared worker, a full probe obtains the browser document ID. After fresh tab and
+permission reads, a second full probe targets that same ID. A final tab read and synchronous
+generation, clock, observation, and site-protection checks immediately precede native discard.
+An intervening activity, navigation, settings, storage, or permission change cancels eligibility.
+
+After discard, no page probe runs: inspecting could reload the document. The worker checks
+permission, identity, original URL, native-discarded state, bulk safeguards, generations,
+and elapsed bounds before navigation. It does not require a discarded tab to keep the loaded
+document's `status: "complete"`. A synchronous policy/protection check sits immediately beside
+the placeholder update. Success requires Chrome's returned pending/current URL to equal the
+expected placeholder exactly.
+
+Outcomes distinguish a verified placeholder (`suspended`), no destructive call (`skipped`),
+failure before discard (`failed`), and native discard without confirmed placeholder completion
+(`discardedOnly`). The last case keeps the original address and can reload on selection.
+Off cannot undo native discard or cancel a browser call already dispatched. Chrome has no
+document-ID-conditional discard or atomic inspect/discard/navigate operation; final call gaps
+remain even after adjacent rechecks.
 
 ### Page inspection and capability limits
 

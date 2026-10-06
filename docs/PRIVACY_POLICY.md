@@ -61,6 +61,11 @@ epoch, window ID, inactivity timestamp or null, and revision. These fields let t
 validate its observations after going dormant. They contain no URLs, titles, hostnames,
 document IDs, form values, or page content. Chrome clears session storage on browser restart,
 extension reload, update, or disable; it is not a durable browsing-history log.
+The worker removes a tab's observations when the tab closes, replaces them with fresh
+observations on reset, and clears this feature's session data on Off. Only the latest
+aggregate result is retained.
+Browser document IDs used to match two page checks stay in the current operation and never
+enter storage or status messages.
 
 The `tabs`, `tabGroups`, `contextMenus`, `favicon`, and `storage` permissions support the
 popup, manual actions, site protection, and local settings. Placeholders require no website

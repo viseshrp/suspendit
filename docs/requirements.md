@@ -17,6 +17,7 @@ the standard URL parser, ignoring scheme and port: `https://Docs.Example.com:844
 `http://docs.example.com/view` are both `docs.example.com`, while `other.example.com` is separate.
 Local files and browser pages have no protectable site. Group, window, selected-tab, and
 all-window actions, including **Suspend selected tabs** in context menus, skip protected sites.
+Automatic suspension uses the same authoritative protected-site list and bulk safeguards.
 Protected hostnames persist in `chrome.storage.local` across popup closes, worker restarts, and
 browser restarts. If they cannot be read, bulk actions suspend nothing; individual suspension
 and Resume still work. Changing protection never reloads or resumes a suspended tab.
@@ -65,6 +66,27 @@ absence of browser-managed capture, private unsaved application state, or every 
 task. Preserve those [capability limits](architecture.md#page-inspection-and-capability-limits)
 in user-facing documentation. Do not read or retain entered values, passwords, selected
 text, page text, or DOM content.
+
+Count only observed inactivity. Enabling, changing the interval, restoring page access,
+restarting the browser, or recovering from uncertain observations starts a fresh interval.
+Restore trustworthy observations after ordinary worker dormancy; never infer eligibility
+from missing history. Activation, navigation, selection, movement, and detected work signals
+reset the affected observations. Backward clocks, future timestamps, or observation gaps
+longer than two minutes require a fresh interval, including after device sleep.
+
+Use one Chrome alarm with a one-minute cadence. An interval makes a tab eligible for a later
+check; it is not an exact suspension deadline. Inspect at most 32 candidates per sweep with
+four tab workers shared across suspension requests. Keep active tabs in every window,
+pinned/highlighted tabs, audible or observably capturing tabs, loading or navigating tabs,
+already unloaded tabs, protected sites, recent activity, unsupported pages, and tabs that
+Chrome marks non-auto-discardable awake. Missing safety metadata or failed protection,
+permission, or storage checks prevents automatic action.
+
+Turning Off or losing page access cancels pending automatic work immediately. Recheck
+safety before native discard and before placeholder navigation. A browser call already
+dispatched can finish; if native discard succeeds before cancellation, retain the original
+address and report the partial result. Do not label such a tab as kept awake. Failed saves
+must show the last confirmed preference and effective paused/error state separately.
 
 Sources: [Chrome Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard),
 [Chrome Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage).

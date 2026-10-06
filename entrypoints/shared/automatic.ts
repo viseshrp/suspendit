@@ -175,13 +175,16 @@ export function emptyAutomaticStatus(minutes: AutomaticMinutes = 0): AutomaticSt
 }
 
 export function automaticStatusMessage(status: AutomaticStatus): string {
-	if (status.state === "off") return "Off";
+	// discardedOnly: 1 -> "1 unloaded before cancellation; original addresses kept", including Off.
+	const partial = status.discardedOnly ? ` · ${status.discardedOnly} unloaded before cancellation; original addresses kept` : "";
+	if (status.state === "off") return `Off${partial}`;
 	const preference = status.minutes ? `${status.minutes} minutes saved` : "Off saved";
-	if (status.state === "error") return `${preference} · paused · ${isError(status.reason) ? AUTOMATIC_ERROR_TEXT[status.reason] : "Reopen the popup and try again."}`;
-	if (status.state === "paused") return `${preference} · paused · allow page checks`;
-	if (status.state === "waiting") return `On · ${status.minutes} minutes · waiting for a fresh inactivity interval`;
+	if (status.state === "error") return `${preference} · paused · ${isError(status.reason) ? AUTOMATIC_ERROR_TEXT[status.reason] : "Reopen the popup and try again."}${partial}`;
+	if (status.state === "paused") return `${preference} · paused · allow page checks${partial}`;
+	if (status.state === "waiting") return `On · ${status.minutes} minutes · waiting for a fresh inactivity interval${partial}`;
 	if (status.state === "running") return `On · ${status.minutes} minutes · checking inactive tabs`;
 	const parts = [`On · ${status.minutes} minutes`, `${status.suspended} suspended`];
+	if (status.reason) parts.push(REASON_TEXT[status.reason]);
 	// Fixed counters only: { "editable-page": 2 } -> "2 editable pages kept awake".
 	for (const reason of AUTOMATIC_REASONS) {
 		const count = status.reasons[reason];

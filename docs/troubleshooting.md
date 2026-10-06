@@ -58,6 +58,18 @@ other tabs and shared resources; they are not per-tab measurements.
 Automatic suspension skips a page whenever its local safety checks cannot establish
 eligibility. A page can stay awake even after the selected inactivity interval.
 
+Only time observed by SuspendIt counts. Enabling, changing an interval, restoring page access,
+or restarting Chrome starts a fresh interval. So does a clock change or an observation gap
+longer than two minutes, including after sleep. Activating, navigating, selecting, or moving
+a tab resets its clock; detected work signals also restart it. Checks run on Chrome alarms
+and may be delayed. Large sessions defer candidates to a later check after 32 inspections.
+
+Active tabs in every window, pinned/highlighted tabs, audible tabs, protected sites, loading
+or navigating pages, already unloaded pages, and tabs Chrome marks non-auto-discardable stay
+awake. Unreadable protected-site settings or failed storage/permission checks pause automatic
+work. Manual selected-tab actions still accept highlighted tabs, and individual actions keep
+their deliberate override behavior.
+
 | Status reason | Why the page stays awake |
 | --- | --- |
 | Editable pages | Any input, textarea, select, form, or editor signal counts, even when empty, hidden, readonly, or disabled. A search box or hidden form can therefore prevent suspension. |
@@ -72,3 +84,15 @@ or prove the absence of browser-internal or application-private unsaved state. P
 used for calls, screen sharing, or unsaved work, or leave automatic suspension Off. See the
 [capability table](architecture.md#page-inspection-and-capability-limits) for the exact checks
 and limits. These safeguards do not provide a guarantee against every loss of unsaved work.
+
+## Unloaded before cancellation
+
+“Unloaded before cancellation; original addresses kept” means Chrome completed native discard
+before automatic suspension could safely finish the placeholder. The page is unloaded and
+its original address is recoverable; selecting it may reload it directly. This is a partial
+result, so it does not count as a page kept awake or a confirmed placeholder.
+
+Turning Off, removing page access, protecting the site, activating the tab, or navigating can
+cancel pending automatic work. A browser call already dispatched may finish. Chrome cannot
+undo a discard or make the safety check and browser action atomic. Saving your work or
+protecting its site before the automatic check avoids relying on those final call gaps.

@@ -67,6 +67,23 @@ reads the list again, for example after **Retry**. Context-menu bulk actions and
 popup use the last saved list. **Clear saved sites** appears when the saved list is unreadable.
 Individual suspension and Resume keep working.
 
+Automatic suspension uses the same protected-site list and bulk safeguards. It also keeps
+highlighted tabs, loading or navigating pages, already unloaded tabs, and tabs Chrome marks
+non-auto-discardable awake. Local page checks skip inputs and editors even when empty, plus
+observable media/interaction and pages that cannot be inspected completely. Work inside
+inaccessible frames keeps the entire tab awake.
+
+Only observed inactivity counts. Enabling, changing an interval, restoring access, restarting
+Chrome, or recovering from sleep or uncertain timing starts a fresh interval. Alarms can be
+delayed, and large sessions defer candidates to later checks. Off cancels pending automatic
+work, but a browser call already dispatched may finish. If Chrome has already unloaded a
+page, its address is kept and the status reports the partial result.
+
+Page checks cannot detect every private unsaved state or capture managed by another page,
+extension, or application. Protect sites used for calls, screen sharing, or unsaved work, or
+leave automatic suspension Off. Read the [checks and limits](docs/architecture.md#page-inspection-and-capability-limits)
+and [automatic troubleshooting](docs/troubleshooting.md#automatic-suspension-stays-awake).
+
 ## Project structure
 
 | Path | Purpose |
