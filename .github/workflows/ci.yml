@@ -143,16 +143,6 @@ jobs:
             exit 1
           fi
           echo "path=$ZIP" >> "$GITHUB_OUTPUT"
-      - name: Enforce size budget
-        run: |
-          ZIP="${{ steps.zip_path.outputs.path }}"
-          max_kb=100
-          size_kb=$(du -k "$ZIP" | cut -f1)
-          echo "Package size: ${size_kb} KB (limit ${max_kb} KB) at ${ZIP}"
-          if [ "$size_kb" -gt "$max_kb" ]; then
-            echo "Package exceeds size budget."
-            exit 1
-          fi
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:

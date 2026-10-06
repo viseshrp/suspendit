@@ -132,4 +132,5 @@ both `127.0.0.1`, while `http://localhost:4100/` is a different site.
 
 The smoke check validates exactly two HTML pages, exactly five permissions (`tabs`, `tabGroups`,
 `contextMenus`, `favicon`, and `storage`), local icons,
-no content scripts/options/localization, a 32 KiB JavaScript limit, and a 100 KiB ZIP limit.
+no content scripts/options/localization. It reports combined JavaScript size; the package check
+also reports ZIP size. Neither enforces a size limit.

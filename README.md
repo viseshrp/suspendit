@@ -97,7 +97,7 @@ pnpm package    # Verified installation ZIP in .output
 
 Install the test browser once with `pnpm exec playwright install chromium`.
 Run `pnpm icons:generate` to regenerate PNGs from the icon design.
-The ZIP is limited to 100 KiB, and all shipped JavaScript together is limited to 32 KiB.
+Smoke and package checks report shipped JavaScript and ZIP sizes without enforcing size limits.
 
 See [testing](docs/TESTING.md), [architecture](docs/architecture.md), [privacy](docs/PRIVACY_POLICY.md),
 [memory troubleshooting](docs/troubleshooting.md), and [reused foundations](docs/reuse.md).
@@ -105,7 +105,7 @@ See [testing](docs/TESTING.md), [architecture](docs/architecture.md), [privacy](
 ## CI and releases
 
 CI checks types/lint, unit/integration coverage, the actual extension in Chromium, manifest
-permissions, and package size. Successful `main` builds upload the extension ZIP. Coverage
+permissions, and package contents. Successful `main` builds upload the extension ZIP. Coverage
 reports are always available as CI artifacts; Codecov upload runs if `CODECOV_TOKEN` is configured.
 Browser artifacts include light/dark screenshots, logs, and the 500/1,000-tab benchmark report.
 
