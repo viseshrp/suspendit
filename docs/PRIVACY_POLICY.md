@@ -1,7 +1,7 @@
 # Privacy policy
 
-SuspendIt does not send browsing data to a server, sell data, use analytics, or read website
-contents. It reads open-tab titles and URLs, window membership, group names/colors, and tab
+SuspendIt does not send browsing data to a server, sell data, or use analytics.
+It reads open-tab titles and URLs, window membership, group names/colors, and tab
 state to show its popup and carry out actions you choose.
 
 When you suspend a page, SuspendIt saves its original address and title in the fragment of a
@@ -21,8 +21,37 @@ the inactive placeholder. Resuming contacts the original site in the normal way.
 sets a no-referrer policy. Site icons in the popup come through Chrome's built-in favicon
 endpoint; the extension does not use third-party favicon providers, remote fonts, or remote scripts.
 
-The `tabs`, `tabGroups`, `contextMenus`, `favicon`, and `storage` permissions support these features.
-`storage` holds only the protected-site list.
-There are no host permissions, content scripts, or additional permissions for placeholders.
+## Automatic page checks
+
+Automatic suspension starts Off. Enabling it requests optional HTTP and HTTPS website access
+for local safety checks. These checks use the `scripting` permission; `alarms` schedules them.
+Manual suspension and Resume work without website access. The extension declares no required
+host permissions, file/internal-page access, or persistent content scripts.
+
+Automatic checks return only bounded safety flags and fixed reasons. They must not read,
+retain, transmit, or log form values, passwords, selected text, page text, or DOM content.
+Automatic status uses fixed messages and aggregate counts without page addresses or raw
+browser errors. Turning Off may leave previously granted access in place; remove it through
+Chrome's extension site-access controls.
+
+## Local settings and session observations
+
+The `automaticSuspension` key in `chrome.storage.local` contains only the schema version and
+the selected interval: Off, 15, 30, or 60 minutes. The existing `protectedSites` key holds
+protected hostnames. Neither setting syncs to another device. Removing the extension deletes
+its local settings.
+
+Automatic observations use `chrome.storage.session`: `automaticSuspensionSession` contains
+the interval, observation epoch, latest successful sweep time, cursor tab ID, active tab/window
+ID pairs, and latest aggregate status. Each `automaticSuspensionTab:<id>` record contains an
+epoch, window ID, inactivity timestamp or null, and revision. These fields let the worker
+validate its observations after going dormant. They contain no URLs, titles, hostnames,
+document IDs, form values, or page content. Chrome clears session storage on browser restart,
+extension reload, update, or disable; it is not a durable browsing-history log.
+
+The `tabs`, `tabGroups`, `contextMenus`, `favicon`, and `storage` permissions support the
+popup, manual actions, site protection, and local settings. Placeholders require no website
+access. See [Chrome's storage documentation](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas)
+for local and session storage lifetimes.
 
 Questions can be raised in the [project's issue tracker](https://github.com/viseshrp/suspendit/issues).

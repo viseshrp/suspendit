@@ -109,6 +109,40 @@ A focused recovery button moves focus to the summary when it becomes hidden. Bul
 wait for a readable list. Read and write failures remain in the footer: **Retry** reads again,
 and **Clear saved sites** appears only for unreadable saved data.
 
+## Automatic suspension
+
+### State and messages
+
+`entrypoints/shared/automatic.ts` defines the automatic setting, storage keys, validated
+messages, and fixed status vocabulary. `AUTOMATIC_INTERVALS` contains `0`, `15`, `30`, and
+`60`; zero means Off. The automatic alarm is named `suspendit-automatic`.
+
+| Storage key | Validated data |
+| --- | --- |
+| Local `automaticSuspension` | `{ version: 1, minutes: 0 \| 15 \| 30 \| 60 }`. A missing value means Off. Null, arrays, extra fields, unknown versions, and invalid intervals are rejected. |
+| Session `automaticSuspensionSession` | `{ version: 1, minutes, epoch, lastSweepAt, cursor, activeByWindow, status }`. Minutes must be nonzero. The epoch is a positive safe-integer timestamp; the heartbeat is between the epoch and now. The cursor is null or a tab ID. Active membership consists of unique `[windowId, tabId]` pairs. |
+| Session `automaticSuspensionTab:<id>` | `{ version: 1, epoch, windowId, inactiveSince, revision }`. The epoch must match. Inactivity is null for active/unknown tabs or a timestamp between the epoch and now. IDs and revisions are nonnegative safe integers. |
+
+Tab 42 uses `automaticSuspensionTab:42`; the noncanonical key `automaticSuspensionTab:042`
+is rejected. These records contain no URL, title, hostname, browser document ID, or page
+content. Session storage is separate from the durable preference and protected-site list.
+
+Requests have exactly `{ type: "automatic", action: "get" }`,
+`{ type: "automatic", action: "retry" }`, or
+`{ type: "automatic", action: "set", minutes }`. Callers cannot supply tab IDs, timestamps,
+scope, or safety flags. Replies have `{ ok: true, status }` or
+`{ ok: false, error, status }`. Manual suspension requests and results keep their own shapes.
+
+Status contains `minutes`, `state`, `reason`, `lastRunAt`, `suspended`, `discardedOnly`,
+`skipped`, `failed`, `deferred`, and `reasons`. States are `off`, `waiting`, `enabled`,
+`running`, `paused`, or `error`. Counts are nonnegative safe integers; the latest-run
+timestamp is null or no later than now. Reasons use only the fixed keys in
+`AUTOMATIC_REASONS`; arbitrary fields and reason keys are rejected. Error codes are
+`storage`, `alarm`, `page-access`, `inspection-unavailable`, `browser-error`, and
+`invalid-request`. User-facing text comes from these codes and counts, never raw page or
+browser errors. For example, `{ "editable-page": 2 }` becomes
+“2 editable pages kept awake.”
+
 ## Permissions
 
 | Permission | Purpose |
@@ -117,12 +151,17 @@ and **Clear saved sites** appears only for unreadable saved data.
 | `tabGroups` | Read native group names and colors |
 | `contextMenus` | Add on-demand page, toolbar, and tab-strip actions |
 | `favicon` | Display site icons through Chrome's favicon service |
-| `storage` | Save protected site hostnames on this device |
+| `storage` | Save protected hostnames and the automatic preference locally; keep automatic observations in session storage |
+| `alarms` | Schedule automatic checks without polling or keeping the service worker alive |
+| `scripting` | Run bounded local safety checks before automatic suspension, after optional website access is granted |
 
 Chrome shows no install warning for `storage`.
 
-The extension requests no host permissions. Browser-level metadata and navigation APIs provide
-the other required operations.
+The manifest declares exactly `http://*/*` and `https://*/*` in `optional_host_permissions`.
+Automatic checks require both grants. Manual suspension and Resume use browser metadata and
+navigation APIs without website access. There are no required host permissions, optional API
+permissions, file/internal-page patterns, persistent content scripts, options pages, or
+web-accessible resources.
 
 Sources: [Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs),
 [Tab Groups API](https://developer.chrome.com/docs/extensions/reference/api/tabGroups),
@@ -130,5 +169,8 @@ Sources: [Tabs API](https://developer.chrome.com/docs/extensions/reference/api/t
 [Chromium context menu schema](https://github.com/chromium/chromium/blob/main/chrome/common/extensions/api/context_menus.json),
 [Favicon service](https://developer.chrome.com/docs/extensions/how-to/ui/favicons),
 [Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage),
+[Alarms API](https://developer.chrome.com/docs/extensions/reference/api/alarms),
+[Scripting API](https://developer.chrome.com/docs/extensions/reference/api/scripting),
+[Optional permissions](https://developer.chrome.com/docs/extensions/reference/api/permissions),
 [URL hostname](https://url.spec.whatwg.org/#dom-url-hostname),
 [Permissions list](https://developer.chrome.com/docs/extensions/reference/permissions-list).

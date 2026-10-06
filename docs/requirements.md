@@ -31,7 +31,25 @@ The context menu offers **Suspend this tab** and **Suspend selected tabs** in ev
 Selecting a saved tab shows its placeholder; its Resume button reloads the original address.
 The popup also resumes pages. Keep the tab, window, group, and pin state. Discard before
 navigation to clear the original document from the back/forward cache. Unload inactive
-placeholders too. Do not add host permissions, content scripts, or runtime frameworks.
+placeholders too. Manual suspension and Resume require no website access. Keep persistent
+content scripts and runtime frameworks out of the extension.
+
+## Automatic suspension
+
+Automatic suspension starts Off. Its only interval choices are Off, 15, 30, and 60 minutes
+since a tab was last active. Save the choice on this device; a missing setting means Off,
+and malformed settings must prevent automatic operation.
+
+Automatic page checks require optional access to `http://*/*` and `https://*/*`, requested
+when the user enables the feature. Both grants are required. Declined, partial, or revoked
+access must leave automatic suspension Off or paused and explain why. Manual actions and
+Resume remain available without these grants. Turning Off may retain the grants; Chrome's
+extension site-access controls can remove them.
+
+Use only the required `alarms` and `scripting` permissions in addition to the existing
+`tabs`, `tabGroups`, `contextMenus`, `favicon`, and `storage` permissions. Do not request
+required host access, `<all_urls>`, internal-page/file access, capture, debugger, or unrelated
+permissions for automatic suspension.
 
 Sources: [Chrome Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard),
 [Chrome Storage API](https://developer.chrome.com/docs/extensions/reference/api/storage).

@@ -130,7 +130,9 @@ both `127.0.0.1`, while `http://localhost:4100/` is a different site.
 7. Watch live memory in Chrome's Task manager for about 30 seconds after suspension. Compare
    the original renderer, not a cached tab-hovercard reading.
 
-The smoke check validates exactly two HTML pages, exactly five permissions (`tabs`, `tabGroups`,
-`contextMenus`, `favicon`, and `storage`), local icons,
-no content scripts/options/localization. It reports combined JavaScript size; the package check
-also reports ZIP size. Neither enforces a size limit.
+The smoke check validates exactly two HTML pages, exactly seven permissions (`tabs`, `tabGroups`,
+`contextMenus`, `favicon`, `storage`, `alarms`, and `scripting`), and exactly two optional host
+patterns (`http://*/*` and `https://*/*`). It rejects required host permissions, optional API
+permissions, content scripts, options pages, URL overrides, localization, and web-accessible
+resources, and checks the service worker and local icons. It reports combined JavaScript
+size; the package check also reports ZIP size. Neither enforces a size limit.
