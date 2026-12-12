@@ -70,8 +70,17 @@ async function createTab(title: string, options: { windowId?: number; pinned?: b
 
 async function popup() {
 	await evaluate(worker, (id) => chrome.action.openPopup({ windowId: id }), windowId);
-	popupTarget = await target((entry) => entry.url.endsWith("/popup.html"));
-	await expect.poll(() => evaluate(popupTarget as typeof worker, () => document.querySelector("#counts")?.textContent)).toContain("suspended");
+	// Chrome can list a closing popup while the new one is opening. Re-query
+	// the targets until the popup is reachable and has rendered its counts.
+	popupTarget = await target(async (entry) => {
+		if (!entry.url.endsWith("/popup.html")) return false;
+		try {
+			return await evaluate(entry, () => document.querySelector("#counts")?.textContent?.includes("suspended") ?? false);
+		} catch (error) {
+			if (error instanceof Error && /^DevTools (connection failed|target closed): Runtime\.evaluate$/.test(error.message)) return false;
+			throw error;
+		}
+	});
 	return popupTarget;
 }
 
@@ -102,7 +111,9 @@ test("keyboard protection survives popup and browser restarts and can be removed
 		const { targetInfos } = await browserCommand<{ targetInfos: { url: string }[] }>("Target.getTargets");
 		return targetInfos.some((entry) => entry.url.endsWith("/popup.html"));
 	}).toBe(false);
+	popupTarget = undefined;
 	await evaluate(worker, (id) => chrome.tabs.remove(id), id);
+	await expect.poll(() => evaluate(worker, async (id) => (await chrome.tabs.query({})).some((tab) => tab.id === id), id)).toBe(false);
 	page = await popup();
 	await expect.poll(() => evaluate(page, () => document.querySelector(".protected-host")?.textContent)).toBe("localhost");
 	worker = await restart();
