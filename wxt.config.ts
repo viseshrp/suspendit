@@ -9,7 +9,7 @@ export default defineConfig({
 	outDirTemplate: "{{browser}}-mv{{manifestVersion}}{{modeSuffix}}",
 	vite: () => ({ build: { sourcemap: false } }),
 	manifest: {
-		version: process.env.RELEASE_VERSION ?? "1.0.0",
+		version: process.env.RELEASE_VERSION ?? process.env.npm_package_version ?? "1.0.0",
 		name: "SuspendIt",
 		description: "Free up memory. Unload tabs, groups, or windows and keep a lightweight page to resume them when you need them.",
 		minimum_chrome_version: "120",

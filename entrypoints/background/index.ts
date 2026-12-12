@@ -5,14 +5,6 @@ import { isSuspendRequest, resultMessage, type SuspendRequest } from "../shared/
 import { suspendTabs } from "./suspend";
 import { changeProtection, watchProtection } from "./protection";
 
-// @types/chrome 0.1.37 lacks the tab-strip context; 0.1.43 adds TAB.
-// Remove this block when updating the lockfile to 0.1.43 or newer.
-declare global {
-	namespace chrome.contextMenus {
-		enum ContextType { TAB = "tab" }
-	}
-}
-
 export const MENU_ID = "suspend-tab";
 export const SELECTED_MENU_ID = "suspend-selected-tabs";
 

@@ -21,7 +21,7 @@ system. Tests require measured memory release; see [memory troubleshooting](docs
 
 ## Install
 
-1. Run `pnpm install --frozen-lockfile` and `pnpm build` with Node.js 22+ and pnpm 10.
+1. Run `pnpm install --frozen-lockfile` and `pnpm build` with Node.js 24.15+ (24.x) and pnpm 10.
 2. Open Chrome's Extensions page and enable **Developer mode**.
 3. Choose **Load unpacked**, then select `.output/chrome-mv3`.
 4. Pin SuspendIt from Chrome's Extensions menu.
@@ -80,7 +80,8 @@ Individual suspension and Resume keep working.
 
 ## Development
 
-Requires Node.js 22+ and pnpm 10.
+Use Node.js 24.15 or newer in the 24.x series and pnpm 10 to match CI.
+Node.js 22.22.2+ (22.x) and 26+ are also supported.
 
 ```sh
 pnpm install --frozen-lockfile
