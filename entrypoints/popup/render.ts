@@ -12,6 +12,7 @@ const groupColors: Record<chrome.tabGroups.TabGroup["color"], string> = {
 	grey: "#89918b", blue: "#6895d4", red: "#d47b7b", yellow: "#ba983f",
 	green: "#6b9e79", pink: "#c887ad", purple: "#a48acb", cyan: "#63a9b4", orange: "#c58c5d",
 };
+let faviconBase: string | undefined;
 const rows = new Map<string, ReturnType<typeof createRow>>();
 const windows = new Map<number, { element: HTMLElement; value: string }>();
 const groupViews = new Map<number, { element: HTMLElement; value: string }>();
@@ -75,7 +76,8 @@ function tabRow(tab: chrome.tabs.Tab, hasNeighbor: boolean, busy: boolean, prote
 		row.icon.hidden = true;
 		row.icon.removeAttribute("src");
 		if (/^https?:\/\//i.test(pageUrl)) {
-			const favicon = new URL(chrome.runtime.getURL("_favicon/"));
+			faviconBase ??= chrome.runtime.getURL("_favicon/");
+			const favicon = new URL(faviconBase);
 			favicon.searchParams.set("pageUrl", pageUrl);
 			favicon.searchParams.set("size", "32");
 			row.icon.src = favicon.href;
@@ -280,7 +282,9 @@ export function renderWindows(
 		}
 		for (const [id, members] of groupRows) {
 			const view = groupViews.get(id) as { element: HTMLElement };
-			syncChildren(view.element.querySelector(".group-tabs") as HTMLElement, members);
+			const body = view.element.querySelector(".group-tabs") as HTMLElement;
+			body.style.setProperty("--row-count", String(members.length));
+			syncChildren(body, members);
 		}
 		syncChildren(body, children);
 		windowElements.push(view.element);
